@@ -5,15 +5,16 @@ from config import DB_PATH
 
 SCHEMA = """
     CREATE TABLE IF NOT EXISTS users (
-        id            INTEGER PRIMARY KEY,
-        username      TEXT NOT NULL UNIQUE,
-        password_hash TEXT NOT NULL
+        id            INTEGER   PRIMARY KEY,
+        username      TEXT      NOT NULL    UNIQUE,
+        password_hash TEXT      NOT NULL
     );
+
     CREATE TABLE IF NOT EXISTS messages (
-        id       INTEGER PRIMARY KEY,
-        username TEXT NOT NULL REFERENCES users(username),
-        content  TEXT NOT NULL,
-        sent_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        id          INTEGER    PRIMARY KEY,
+        username    TEXT       NOT NULL    REFERENCES users(username),
+        content     TEXT       NOT NULL,
+        sent_at     TEXT       NOT NULL    DEFAULT CURRENT_TIMESTAMP
     );
 """
 
@@ -34,7 +35,7 @@ def create_user(username, password_hash):
         with closing(get_connection()) as conn, conn:
             conn.execute(
                 "INSERT INTO users (username, password_hash) VALUES (?, ?)",
-                (username, password_hash)
+                (username, password_hash),
             )
         return True
     except sqlite3.IntegrityError:
@@ -44,8 +45,7 @@ def create_user(username, password_hash):
 def get_password_hash(username):
     with closing(get_connection()) as conn, conn:
         row = conn.execute(
-            "SELECT password_hash FROM users WHERE username = ?",
-            (username,)
+            "SELECT password_hash FROM users WHERE username = ?", (username,)
         ).fetchone()
 
         if row is None:
@@ -58,14 +58,13 @@ def save_message(username, content):
     with closing(get_connection()) as conn, conn:
         cursor = conn.execute(
             "INSERT INTO messages (username, content) VALUES (?, ?)",
-            (username, content)
+            (username, content),
         )
 
         message_id = cursor.lastrowid
 
         row = conn.execute(
-            "SELECT * FROM messages WHERE id = ?",
-            (message_id,)
+            "SELECT * FROM messages WHERE id = ?", (message_id,)
         ).fetchone()
 
         return dict(row)
