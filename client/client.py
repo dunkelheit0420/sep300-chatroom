@@ -29,7 +29,7 @@ async def login_menu(reader, writer):
     while connected and not logged_in:
         choice = input("\nMenu:\n1) Login\n2) Register\nChoose an option: ")
         if choice in menu:
-            username = input("Username: ")
+            username = input("\nUsername: ")
             password = getpass("Password: ", echo_char="*")
             data_dict = {
                 "type": menu[choice],
@@ -50,6 +50,34 @@ async def login_menu(reader, writer):
     return logged_in
 
 
+async def send_messages(writer):
+    while True:
+        text = await asyncio.get_running_loop().run_in_executor(None, input, "")
+        text = text.strip()
+        if text:
+            msg = {"type": "message", "content": text}
+            await send_json(writer, msg)
+
+
+async def receive_messages(reader):
+    connected = True
+    while connected:
+        data_dict = await read_json(reader)
+        if data_dict is None:
+            print("Server disconnected")
+            connected = False
+        else:
+            type_data = data_dict.get("type", "").strip()
+            if type_data == "message":
+                user = data_dict.get("username", "").strip()
+                content = data_dict.get("content", "")
+                sent_at = data_dict.get("sent_at", "")
+                print(f"[{sent_at}] {user}: {content}")
+            elif type_data == "error":
+                info = data_dict.get("info", "")
+                print(f"Error: {info}")
+
+
 async def tcp_client():
     try:
         reader, writer = await asyncio.open_connection(SERVER_HOST, PORT)
@@ -59,11 +87,7 @@ async def tcp_client():
     print("Connected to server")
 
     if await login_menu(reader, writer):
-        msg_dict = {"type": "message", "content": "hello"}
-        await send_json(writer, msg_dict)
-        msg_dict = await read_json(reader)
-        if msg_dict is not None:
-            print(msg_dict)
+        await asyncio.gather(send_messages(writer), receive_messages(reader))
 
     writer.close()
     await writer.wait_closed()
