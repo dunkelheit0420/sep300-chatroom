@@ -15,8 +15,9 @@ async def handle_client(reader, writer):
         data_str = data_bytes.decode(ENCODING)
         data_dict = json.loads(data_str)
         print(data_dict)
-        data = json.dumps(data_dict) + "\n"
-        writer.write(data.encode(ENCODING))
+        data_str = json.dumps(data_dict) + "\n"
+        data_bytes = data_str.encode(ENCODING)
+        writer.write(data_bytes)
         await writer.drain()
 
     writer.close()
