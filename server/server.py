@@ -2,8 +2,10 @@ import asyncio
 import json
 
 from config import ENCODING, HOST, PORT
-from database import create_user, get_password_hash, init_db
+from database import create_user, get_password_hash, init_db, save_message
 from security import hash_password, verify_password
+
+clients = set()
 
 
 async def send_json(writer, data):
@@ -22,9 +24,9 @@ async def read_json(reader):
     return data_dict
 
 
-async def send_auth(writer, ok, info):
+async def send_msg(writer, type_msg, ok, info):
     data_dict = {
-        "type": "auth",
+        "type": type_msg,
         "ok": ok,
         "info": info,
     }
@@ -33,24 +35,26 @@ async def send_auth(writer, ok, info):
 
 async def register(writer, username, password):
     if username.strip() == "" or password.strip() == "":
-        await send_auth(writer, False, "Invalid username or password")
+        await send_msg(writer, "auth", False, "Username or password cannot be empty.")
         return False
     pass_hash = hash_password(password)
     if create_user(username, pass_hash):
-        await send_auth(writer, True, f"User {username} registered and logged in.")
+        await send_msg(
+            writer, "auth", True, f"User {username} registered and logged in."
+        )
         return True
     else:
-        await send_auth(writer, False, "Username is already taken. Try again")
+        await send_msg(writer, "auth", False, "Username is already taken. Try again")
         return False
 
 
 async def login(writer, username, password):
     pass_hash = get_password_hash(username)
     if pass_hash is not None and verify_password(password, pass_hash):
-        await send_auth(writer, True, f"User {username} logged in.")
+        await send_msg(writer, "auth", True, f"User {username} logged in.")
         return True
     else:
-        await send_auth(writer, False, "Invalid username or password")
+        await send_msg(writer, "auth", False, "Invalid username or password")
         return False
 
 
@@ -62,19 +66,25 @@ async def authenticate(reader, writer):
         if data_dict is None:
             return None
 
-        if data_dict["type"] == "register":
-            success = await register(
-                writer, data_dict["username"], data_dict["password"]
-            )
-        elif data_dict["type"] == "login":
-            success = await login(writer, data_dict["username"], data_dict["password"])
+        type_data = data_dict.get("type", "").strip()
+        user = data_dict.get("username", "").strip()
+        password = data_dict.get("password", "")
+        if type_data == "register":
+            success = await register(writer, user, password)
+        elif type_data == "login":
+            success = await login(writer, user, password)
         else:
-            await send_auth(writer, False, "Please log in first.")
+            await send_msg(writer, "auth", False, "Please log in first.")
 
         if success:
-            username = data_dict["username"]
+            username = user
 
     return username
+
+
+async def broadcast(data):
+    for client in list(clients):
+        await send_json(client, data)
 
 
 async def handle_client(reader, writer):
@@ -82,11 +92,21 @@ async def handle_client(reader, writer):
     if username is not None:
         print(f"{username} connected")
 
+        clients.add(writer)
         data_dict = await read_json(reader)
+
         while data_dict is not None:
-            await send_json(writer, data_dict)
+            type_data = data_dict.get("type", "").strip()
+            content = data_dict.get("content", "").strip()
+            if type_data == "message" and content:
+                saved = save_message(username, content)
+                saved["type"] = "message"
+                await broadcast(saved)
+            else:
+                await send_msg(writer, "error", False, "Invalid message.")
             data_dict = await read_json(reader)
 
+        clients.discard(writer)
         print(f"{username} disconnected")
 
     writer.close()
