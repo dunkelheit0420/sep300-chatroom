@@ -51,7 +51,7 @@ async def login_menu(reader, writer):
 
 
 async def send_messages(writer):
-    while True:
+    while not writer.is_closing():
         text = await asyncio.get_running_loop().run_in_executor(None, input, "")
         text = text.strip()
         if text:
@@ -59,12 +59,13 @@ async def send_messages(writer):
             await send_json(writer, msg)
 
 
-async def receive_messages(reader):
+async def receive_messages(reader, writer):
     connected = True
     while connected:
         data_dict = await read_json(reader)
         if data_dict is None:
-            print("Server disconnected")
+            print("Server disconnected. Press Enter to exit.")
+            writer.close()
             connected = False
         else:
             type_data = data_dict.get("type", "").strip()
@@ -87,10 +88,12 @@ async def tcp_client():
     print("Connected to server")
 
     if await login_menu(reader, writer):
-        await asyncio.gather(send_messages(writer), receive_messages(reader))
+        await asyncio.gather(send_messages(writer), receive_messages(reader, writer))
 
-    writer.close()
     await writer.wait_closed()
 
 
-asyncio.run(tcp_client())
+try:
+    asyncio.run(tcp_client())
+except KeyboardInterrupt:
+    print("Goodbye")
