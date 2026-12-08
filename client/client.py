@@ -15,10 +15,16 @@ async def send_json(writer, data):
 async def read_json(reader):
     data_bytes = await reader.readline()
     if not data_bytes:
-        return None
-    data_str = data_bytes.decode(ENCODING)
-    data_dict = json.loads(data_str)
-    return data_dict
+        data = None
+    else:
+        data_str = data_bytes.decode(ENCODING)
+        try:
+            data = json.loads(data_str)
+            if not isinstance(data, dict):
+                data = {}
+        except json.JSONDecodeError:
+            data = {}
+    return data
 
 
 async def login_menu(reader, writer):
@@ -36,14 +42,19 @@ async def login_menu(reader, writer):
                 "username": username,
                 "password": password,
             }
-            await send_json(writer, data_dict)
-            msg_dict = await read_json(reader)
+            try:
+                await send_json(writer, data_dict)
+                msg_dict = await read_json(reader)
+            except OSError:
+                msg_dict = None
+
             if msg_dict is None:
-                print("Server disconnected")
+                print("Server disconnected.")
                 connected = False
             else:
                 print(msg_dict["info"])
                 logged_in = msg_dict["ok"]
+
         else:
             print("Invalid option")
 
@@ -56,13 +67,20 @@ async def send_messages(writer):
         text = text.strip()
         if text:
             msg = {"type": "message", "content": text}
-            await send_json(writer, msg)
+            try:
+                await send_json(writer, msg)
+            except ConnectionError:
+                writer.close()
 
 
 async def receive_messages(reader, writer):
     connected = True
     while connected:
-        data_dict = await read_json(reader)
+        try:
+            data_dict = await read_json(reader)
+        except ConnectionError:
+            data_dict = None
+
         if data_dict is None:
             print("Server disconnected. Press Enter to exit.")
             writer.close()
@@ -82,7 +100,7 @@ async def receive_messages(reader, writer):
 async def tcp_client():
     try:
         reader, writer = await asyncio.open_connection(SERVER_HOST, PORT)
-    except ConnectionRefusedError:
+    except OSError:
         print("Server cannot be reached.")
         return
     print("Connected to server")
@@ -90,7 +108,12 @@ async def tcp_client():
     if await login_menu(reader, writer):
         await asyncio.gather(send_messages(writer), receive_messages(reader, writer))
 
-    await writer.wait_closed()
+    writer.close()
+
+    try:
+        await writer.wait_closed()
+    except ConnectionError as error:
+        print(f"Connection error: {error}")
 
 
 try:
