@@ -1,5 +1,7 @@
 import asyncio
 import json
+import os
+from concurrent.futures import ThreadPoolExecutor
 from getpass import getpass
 
 from config import ENCODING, PORT, SERVER_HOST
@@ -63,7 +65,8 @@ async def login_menu(reader, writer):
 
 async def send_messages(writer):
     while not writer.is_closing():
-        text = await asyncio.get_running_loop().run_in_executor(None, input, "")
+        executor = ThreadPoolExecutor(max_workers=1)
+        text = await asyncio.get_running_loop().run_in_executor(executor, input, "")
         text = text.strip()
         if text:
             msg = {"type": "message", "content": text}
@@ -119,4 +122,5 @@ async def tcp_client():
 try:
     asyncio.run(tcp_client())
 except KeyboardInterrupt:
-    print("Goodbye")
+    print("\nGoodbye")
+    os._exit(0)
