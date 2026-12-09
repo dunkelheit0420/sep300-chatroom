@@ -35,18 +35,18 @@ async def read_json(reader):
 
 
 async def send_msg(writer, type_msg, ok, info):
-    data_dict = {
+    msg_dict = {
         "type": type_msg,
         "ok": ok,
         "info": info,
     }
 
-    await send_json(writer, data_dict)
+    await send_json(writer, msg_dict)
 
 
 async def register(writer, username, password):
     valid = False
-    if username.strip() == "" or password.strip() == "":
+    if not username or not password.strip():
         await send_msg(writer, "auth", False, "Username or password cannot be empty.")
     else:
         pass_hash = hash_password(password)
@@ -58,12 +58,10 @@ async def register(writer, username, password):
                 )
                 valid = True
             else:
-                await send_msg(
-                    writer, "auth", False, "Username is already taken. Try again"
-                )
+                await send_msg(writer, "auth", False, "Username is already taken.")
         except sqlite3.Error as error:
             print(f"Database error: {error}")
-            await send_msg(writer, "error", False, "Server error, try again.")
+            await send_msg(writer, "auth", False, "Server error, please try again.")
 
     return valid
 
@@ -76,37 +74,36 @@ async def login(writer, username, password):
             await send_msg(writer, "auth", True, f"User {username} logged in.")
             valid = True
         else:
-            await send_msg(writer, "auth", False, "Invalid username or password")
+            await send_msg(writer, "auth", False, "Invalid username or password.")
     except sqlite3.Error as error:
         print(f"Database error: {error}")
-        await send_msg(writer, "error", False, "Server error, try again.")
-        valid = False
+        await send_msg(writer, "auth", False, "Server error, please try again.")
 
     return valid
 
 
 async def authenticate(reader, writer):
     username = None
-
-    while username is None:
+    connected = True
+    while connected and username is None:
         data_dict = await read_json(reader)
         if data_dict is None:
-            break
-
-        type_data = data_dict.get("type", "").strip()
-        user = data_dict.get("username", "").strip()
-        password = data_dict.get("password", "")
-
-        if type_data == "register":
-            success = await register(writer, user, password)
-        elif type_data == "login":
-            success = await login(writer, user, password)
+            connected = False
         else:
-            await send_msg(writer, "auth", False, "Please log in first.")
-            success = False
+            type_data = str(data_dict.get("type", "")).strip()
+            user = str(data_dict.get("username", "")).strip()
+            password = str(data_dict.get("password", ""))
 
-        if success:
-            username = user
+            if type_data == "register":
+                success = await register(writer, user, password)
+            elif type_data == "login":
+                success = await login(writer, user, password)
+            else:
+                await send_msg(writer, "auth", False, "Please log in first.")
+                success = False
+
+            if success:
+                username = user
 
     return username
 
@@ -125,18 +122,20 @@ async def handle_client(reader, writer):
         username = await authenticate(reader, writer)
         if username is not None:
             print(f"{username} connected")
+            user_joined = {"type": "info", "info": f"{username} joined the chat"}
+            await broadcast(user_joined)
 
             clients.add(writer)
             data_dict = await read_json(reader)
 
             while data_dict is not None:
-                type_data = data_dict.get("type", "").strip()
-                content = data_dict.get("content", "").strip()
+                type_data = str(data_dict.get("type", "")).strip()
+                content = str(data_dict.get("content", "")).strip()
                 if type_data == "message" and content:
                     try:
-                        saved = save_message(username, content)
-                        saved["type"] = "message"
-                        await broadcast(saved)
+                        msg_saved = save_message(username, content)
+                        msg_saved["type"] = "message"
+                        await broadcast(msg_saved)
                     except sqlite3.Error as error:
                         print(f"Database error: {error}")
                         await send_msg(
@@ -150,8 +149,11 @@ async def handle_client(reader, writer):
     finally:
         clients.discard(writer)
         if username is None:
-            username = "Client"
-        print(f"{username} disconnected")
+            print("Client disconnected")
+        else:
+            print(f"{username} disconnected")
+            user_left = {"type": "info", "info": f"{username} left the chat"}
+            await broadcast(user_left)
         writer.close()
 
     try:
